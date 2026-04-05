@@ -1,0 +1,480 @@
+{
+  "name": "02-Lead-Reactivation",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 9,
+              "triggerAtMinute": 0
+            }
+          ]
+        }
+      },
+      "id": "12345678-1111-2222-3333-444444444401",
+      "name": "Schedule Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [250, 100],
+      "notes": "Daily trigger at 9:00 AM to reactivate cold leads"
+    },
+    {
+      "parameters": {
+        "values": "={\n  \"openai_api_key\": \"YOUR_OPENAI_API_KEY\",\n  \"twilio_account_sid\": \"YOUR_TWILIO_ACCOUNT_SID\",\n  \"twilio_auth_token\": \"YOUR_TWILIO_AUTH_TOKEN\",\n  \"google_sheet_id\": \"YOUR_GOOGLE_SHEET_ID\",\n  \"google_calendar_id\": \"YOUR_GOOGLE_CALENDAR_ID\",\n  \"twilio_phone_number\": \"+1XXXXXXXXXX\"\n}",
+        "options": {}
+      },
+      "id": "12345678-1111-2222-3333-444444444402",
+      "name": "Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 1,
+      "position": [500, 100],
+      "notes": "Centralized config with OpenAI, Twilio, Google credentials"
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "value": "={{ $('Config').first().json.google_sheet_id }}",
+          "__rl": true
+        },
+        "sheetName": "Dead Leads",
+        "range": "A1:E1000",
+        "firstDataRow": 2
+      },
+      "id": "12345678-1111-2222-3333-444444444403",
+      "name": "Get Dead Leads",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.3,
+      "position": [750, 100],
+      "notes": "Read cold/dead leads from Google Sheet (Name, Phone, Last Contact, Status, Notes)"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Filter leads not contacted in 30+ days\nconst leads = $json.data;\nconst thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);\n\nconst filteredLeads = leads\n  .filter(lead => {\n    const lastContact = lead['Last Contact'] ? new Date(lead['Last Contact']) : null;\n    return !lastContact || lastContact < thirtyDaysAgo;\n  })\n  .filter(lead => lead['Status'] && (lead['Status'].toLowerCase() === 'cold' || lead['Status'].toLowerCase() === 'dead'));\n\nreturn filteredLeads.map(lead => ({\n  name: lead['Name'],\n  phone: lead['Phone'],\n  lastContact: lead['Last Contact'],\n  status: lead['Status'],\n  notes: lead['Notes']\n}));"
+      },
+      "id": "12345678-1111-2222-3333-444444444404",
+      "name": "Filter 30+ Days",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1000, 100],
+      "notes": "Filter for leads not contacted in 30+ days"
+    },
+    {
+      "parameters": {
+        "url": "https://api.openai.com/v1/chat/completions",
+        "method": "POST",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "bearerToken",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "model",
+              "value": "gpt-4-1"
+            },
+            {
+              "name": "messages",
+              "value": "=[\n  {\n    \"role\": \"user\",\n    \"content\": \"Generate a personalized, friendly re-engagement SMS (max 160 chars) for {{ $json.name }} who hasn't been contacted since {{ $json.lastContact }}. Context: {{ $json.notes }}. Make it compelling and action-oriented. Start with their first name.\"\n  }\n]"
+            },
+            {
+              "name": "temperature",
+              "value": "0.7"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "12345678-1111-2222-3333-444444444405",
+      "name": "Generate SMS (OpenAI)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [1250, 100],
+      "notes": "Use GPT-4.1 to generate personalized re-engagement SMS for each lead"
+    },
+    {
+      "parameters": {
+        "jsCode": "const openaiResponse = $json;\nconst smsText = openaiResponse.choices?.[0]?.message?.content || 'Hi, we miss you! Let\\'s reconnect.';\n\nreturn {\n  phone: $input.first().json.phone,\n  sms_text: smsText,\n  lead_name: $input.first().json.name,\n  lead_status: $input.first().json.status\n};"
+      },
+      "id": "12345678-1111-2222-3333-444444444406",
+      "name": "Parse SMS Content",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1500, 100],
+      "notes": "Extract SMS text from OpenAI response"
+    },
+    {
+      "parameters": {
+        "url": "https://api.twilio.com/2010-04-01/Accounts/{{ $('Config').first().json.twilio_account_sid }}/Messages.json",
+        "method": "POST",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "basicAuth",
+        "nodeCredentialType": "twilio",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "From",
+              "value": "={{ $('Config').first().json.twilio_phone_number }}"
+            },
+            {
+              "name": "To",
+              "value": "={{ $json.phone }}"
+            },
+            {
+              "name": "Body",
+              "value": "={{ $json.sms_text }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "12345678-1111-2222-3333-444444444407",
+      "name": "Send SMS",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [1750, 100],
+      "notes": "Send re-engagement SMS via Twilio"
+    },
+    {
+      "parameters": {
+        "path": "lead-reply-webhook",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "12345678-1111-2222-3333-444444444408",
+      "name": "Webhook - SMS Reply",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1.1,
+      "position": [250, 350],
+      "webhookId": "webhook-lead-reply",
+      "notes": "Receives Twilio SMS reply callbacks"
+    },
+    {
+      "parameters": {
+        "url": "https://api.openai.com/v1/chat/completions",
+        "method": "POST",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "bearerToken",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "model",
+              "value": "gpt-4-1"
+            },
+            {
+              "name": "messages",
+              "value": "=[\n  {\n    \"role\": \"user\",\n    \"content\": \"Classify this SMS reply as one of: Interested, Not Interested, or Question. Reply: '{{ $json.Body }}'. Respond with ONLY the classification.\"\n  }\n]"
+            },
+            {
+              "name": "temperature",
+              "value": "0"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "12345678-1111-2222-3333-444444444409",
+      "name": "Classify Reply (OpenAI)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [500, 350],
+      "notes": "Use GPT-4.1 to classify SMS reply sentiment"
+    },
+    {
+      "parameters": {
+        "jsCode": "const openaiResponse = $json;\nconst classification = openaiResponse.choices?.[0]?.message?.content?.toLowerCase() || 'unknown';\n\nreturn {\n  from: $input.first().json.From,\n  reply_text: $input.first().json.Body,\n  classification: classification.includes('interested') ? 'Interested' : classification.includes('not') ? 'Not Interested' : 'Question'\n};"
+      },
+      "id": "12345678-1111-2222-3333-444444444410",
+      "name": "Parse Classification",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [750, 350],
+      "notes": "Extract classification from OpenAI response"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{ $json.classification }}",
+              "condition": "contains",
+              "value2": "Interested"
+            }
+          ]
+        }
+      },
+      "id": "12345678-1111-2222-3333-444444444411",
+      "name": "Is Interested?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [1000, 350]
+    },
+    {
+      "parameters": {
+        "url": "https://www.googleapis.com/calendar/v3/calendars/{{ $('Config').first().json.google_calendar_id }}/events",
+        "method": "POST",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "bearerToken",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "summary",
+              "value": "Lead Reactivation: {{ $json.from }}"
+            },
+            {
+              "name": "description",
+              "value": "=Lead replied: {{ $json.reply_text }}\nClassification: {{ $json.classification }}"
+            },
+            {
+              "name": "start",
+              "value": "={\n  \"dateTime\": \"{{ new Date(Date.now() + 24*60*60*1000).toISOString() }}\",\n  \"timeZone\": \"America/New_York\"\n}"
+            },
+            {
+              "name": "end",
+              "value": "={\n  \"dateTime\": \"{{ new Date(Date.now() + 24*60*60*1000 + 30*60*1000).toISOString() }}\",\n  \"timeZone\": \"America/New_York\"\n}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "12345678-1111-2222-3333-444444444412",
+      "name": "Book Appointment",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [1250, 300],
+      "notes": "Create calendar event if lead is interested"
+    },
+    {
+      "parameters": {
+        "url": "https://api.twilio.com/2010-04-01/Accounts/{{ $('Config').first().json.twilio_account_sid }}/Messages.json",
+        "method": "POST",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "basicAuth",
+        "nodeCredentialType": "twilio",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "From",
+              "value": "={{ $('Config').first().json.twilio_phone_number }}"
+            },
+            {
+              "name": "To",
+              "value": "={{ $json.from }}"
+            },
+            {
+              "name": "Body",
+              "value": "Great! We've scheduled a call with you tomorrow at 2 PM. Check your calendar for details. Reply STOP to unsubscribe."
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "12345678-1111-2222-3333-444444444413",
+      "name": "Send Confirmation SMS",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [1500, 300],
+      "notes": "Send appointment confirmation SMS"
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "value": "={{ $('Config').first().json.google_sheet_id }}",
+          "__rl": true
+        },
+        "sheetName": "Dead Leads",
+        "mode": "appendOrUpdate",
+        "key": "Phone",
+        "columns": {
+          "mapping": {
+            "Phone": "{{ $json.from }}",
+            "Status": "Interested - Booked",
+            "Last Contact": "{{ new Date().toISOString() }}",
+            "Reply": "{{ $json.reply_text }}"
+          }
+        }
+      },
+      "id": "12345678-1111-2222-3333-444444444414",
+      "name": "Update Sheet - Interested",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.3,
+      "position": [1250, 400],
+      "notes": "Update Google Sheet with interested lead status"
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "value": "={{ $('Config').first().json.google_sheet_id }}",
+          "__rl": true
+        },
+        "sheetName": "Dead Leads",
+        "mode": "appendOrUpdate",
+        "key": "Phone",
+        "columns": {
+          "mapping": {
+            "Phone": "{{ $json.from }}",
+            "Status": "{{ $json.classification }}",
+            "Last Contact": "{{ new Date().toISOString() }}",
+            "Reply": "{{ $json.reply_text }}"
+          }
+        }
+      },
+      "id": "12345678-1111-2222-3333-444444444415",
+      "name": "Update Sheet - Reply Status",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.3,
+      "position": [1250, 500],
+      "notes": "Update Google Sheet with reply classification"
+    }
+  ],
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "Get Dead Leads",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Dead Leads": {
+      "main": [
+        [
+          {
+            "node": "Filter 30+ Days",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter 30+ Days": {
+      "main": [
+        [
+          {
+            "node": "Generate SMS (OpenAI)",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate SMS (OpenAI)": {
+      "main": [
+        [
+          {
+            "node": "Parse SMS Content",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse SMS Content": {
+      "main": [
+        [
+          {
+            "node": "Send SMS",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook - SMS Reply": {
+      "main": [
+        [
+          {
+            "node": "Classify Reply (OpenAI)",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Classify Reply (OpenAI)": {
+      "main": [
+        [
+          {
+            "node": "Parse Classification",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Classification": {
+      "main": [
+        [
+          {
+            "node": "Is Interested?",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Interested?": {
+      "main": [
+        [
+          {
+            "node": "Book Appointment",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Update Sheet - Reply Status",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Book Appointment": {
+      "main": [
+        [
+          {
+            "node": "Send Confirmation SMS",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Confirmation SMS": {
+      "main": [
+        [
+          {
+            "node": "Update Sheet - Interested",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "40b59043-f2bc-4f6b-a627-b20eafb13fde",
+  "meta": {
+    "instanceId": "e2e58159caf0c5a24de87e6e3c4ff1f97c8c65da987f1c39c3e6f03b5b6a7e35"
+  },
+  "tags": [
+    {
+      "id": "aWQvL3RhZ3MvMWFiYzI=",
+      "name": "Lead-Generation"
+    },
+    {
+      "id": "aWQvL3RhZ3MvMjNkZWY0",
+      "name": "Re-engagement"
+    }
+  ],
+  "pinData": {}
+}

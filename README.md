@@ -11,7 +11,7 @@
 ### 01 — Inbound AI Receptionist
 AI-powered phone receptionist using Twilio + Retell AI. Handles incoming calls, books appointments on Google Calendar, and sends SMS confirmations automatically.
 
-- **Setup:** $2,000-$5,000
+- **Setup:** $2,000–$5,000
 - **Use case:** Never miss a lead call again — AI answers 24/7, books jobs, and texts the customer
 
 ### 02 — Lead Reactivation
@@ -53,11 +53,23 @@ Daily automated research tool. Searches YouTube for industry-relevant videos, ex
 
 ## How to Use
 
-1. Import any .json file into your n8n instance (Menu > Import from File)
-2. Open the **Config** node and replace all YOUR_* placeholder values with your real API keys
+1. Import any `.json` file into your n8n instance (Menu > Import from File)
+2. Open the **Config** node and replace all `YOUR_*` placeholder values with your real API keys
 3. Connect your Google Sheets OAuth credential in any Sheets nodes
 4. Test the workflow, then publish it to run on schedule
 
+## Credentials You'll Need
+
+| Workflow | Credentials Required |
+|----------|---------------------|
+| 01 | Twilio, Retell AI, Google Calendar |
+| 02 | OpenAI, Twilio, Google Sheets, Google Calendar |
+| 03 | Nova AI, Twilio, SMTP email, Google Sheets, Google Calendar |
+| 04 | OpenAI, Google Sheets, SMTP email |
+| 05 | OpenAI, Google Sheets, SMTP email, Google Calendar |
+| 06 | OpenAI, HeyGen, Google Sheets, SMTP email |
+| 07 | YouTube Data API, Supadata, Claude/Anthropic, Google Sheets, Telegram Bot |
+
 ---
 
-Built with n8n by AI Works (https://aiworkstoday.io)
+Built with n8n by [AI Works](https://aiworkstoday.io)

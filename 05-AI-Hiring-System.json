@@ -1,0 +1,330 @@
+{
+  "name": "05-AI-Hiring-System",
+  "nodes": [
+    {
+      "parameters": {
+        "path": "hiring-application",
+        "responseMode": "onReceived",
+        "responseData": "{\n  \"success\": true,\n  \"message\": \"Application received\"\n}"
+      },
+      "id": "1c2d3e4f-5a6b-7c8d-9e0f-1a2b3c4d5e6f",
+      "name": "Webhook - Application Received",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        240,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "raw",
+        "jsonData": "{\n  \"OPENAI_API_KEY\": \"PLACEHOLDER_OPENAI_API_KEY\",\n  \"GOOGLE_SHEET_ID\": \"PLACEHOLDER_GOOGLE_SHEET_ID\",\n  \"SMTP_HOST\": \"PLACEHOLDER_SMTP_HOST\",\n  \"SMTP_USER\": \"PLACEHOLDER_SMTP_USER\",\n  \"SMTP_PASS\": \"PLACEHOLDER_SMTP_PASS\",\n  \"COMPANY_NAME\": \"PLACEHOLDER_COMPANY_NAME\",\n  \"JOB_TITLE\": \"PLACEHOLDER_JOB_TITLE\",\n  \"GOOGLE_CALENDAR_ID\": \"PLACEHOLDER_GOOGLE_CALENDAR_ID\"\n}"
+      },
+      "id": "2d3e4f5a-6b7c-8d9e-0f1a-2b3c4d5e6f7a",
+      "name": "Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 1,
+      "position": [
+        480,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = $json.body || {};\nreturn [{\n  json: {\n    name: body.name || \"\",\n    email: body.email || \"\",\n    phone: body.phone || \"\",\n    resume_text: body.resume_text || body.resume || \"\",\n    experience_years: parseInt(body.experience_years) || 0,\n    skills: Array.isArray(body.skills) ? body.skills.join(\", \") : body.skills || \"\",\n    applied_date: new Date().toISOString()\n  }\n}];"
+      },
+      "id": "3e4f5a6b-7c8d-9e0f-1a2b-3c4d5e6f7a8b",
+      "name": "Extract Applicant Data",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/chat/completions",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer PLACEHOLDER_OPENAI_API_KEY"
+            }
+          ]
+        },
+        "sendBody": true,
+        "bodyParametersJson": "{\n  \"model\": \"gpt-4-turbo\",\n  \"messages\": [\n    {\n      \"role\": \"system\",\n      \"content\": \"You are an expert HR recruiter. Score applicants 1-100 based on job fit. Output format: SCORE: [number] TIER: [A/B/C] NOTES: [brief evaluation]\"\n    },\n    {\n      \"role\": \"user\",\n      \"content\": \"Evaluate this applicant for the position of {{ $json.JOB_TITLE }} at {{ $json.COMPANY_NAME }}.\\n\\nApplicant: {{ $json.name }}\\nExperience: {{ $json.experience_years }} years\\nSkills: {{ $json.skills }}\\nResume: {{ $json.resume_text }}\\n\\nScoring criteria:\\n- Tier A (80-100): Excellent fit, schedule interview immediately\\n- Tier B (50-79): Good fit, under review\\n- Tier C (below 50): Not a fit for this role\\n\\nProvide your score and tier.\"\n    }\n  ],\n  \"temperature\": 0.7,\n  \"max_tokens\": 500\n}"
+      },
+      "id": "4f5a6b7c-8d9e-0f1a-2b3c-4d5e6f7a8b9c",
+      "name": "Score Applicant with GPT-4.1",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        960,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const response = $json.choices[0].message.content;\nconst scoreMatch = response.match(/SCORE:\\s*(\\d+)/);\nconst tierMatch = response.match(/TIER:\\s*([A-C])/);\nconst notesMatch = response.match(/NOTES:\\s*(.+?)(?=\\n|$)/);\n\nconst score = scoreMatch ? parseInt(scoreMatch[1]) : 0;\nconst tier = tierMatch ? tierMatch[1] : \"C\";\nconst notes = notesMatch ? notesMatch[1].trim() : response;\n\nreturn [{\n  json: {\n    ...($json),\n    score: score,\n    tier: tier,\n    notes: notes,\n    status: tier === \"A\" ? \"Interview Scheduled\" : tier === \"B\" ? \"Under Review\" : \"Rejected\"\n  }\n}];"
+      },
+      "id": "5a6b7c8d-9e0f-1a2b-3c4d-5e6f7a8b9c0d",
+      "name": "Parse Score & Tier",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{ $json.tier }}",
+              "operation": "equals",
+              "value2": "A"
+            }
+          ]
+        }
+      },
+      "id": "6b7c8d9e-0f1a-2b3c-4d5e-6f7a8b9c0d1e",
+      "name": "Is Tier A?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1440,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "host": "={{ $json.SMTP_HOST }}",
+        "port": 587,
+        "user": "={{ $json.SMTP_USER }}",
+        "password": "={{ $json.SMTP_PASS }}",
+        "toEmail": "={{ $json.email }}",
+        "subject": "Interview Invitation - {{ $json.JOB_TITLE }} at {{ $json.COMPANY_NAME }}",
+        "textMessage": "Dear {{ $json.name }},\n\nCongratulations! We were impressed with your application for the {{ $json.JOB_TITLE }} position.\n\nWe'd like to invite you for an interview. Please visit this link to schedule your preferred time:\nhttps://calendar.google.com/calendar/u/0/r/appointments/\n\nBest regards,\n{{ $json.COMPANY_NAME }} Recruiting Team"
+      },
+      "id": "7c8d9e0f-1a2b-3c4d-5e6f-7a8b9c0d1e2f",
+      "name": "Send Interview Invite (Tier A)",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 1.1,
+      "position": [
+        1680,
+        180
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{ $json.tier }}",
+              "operation": "equals",
+              "value2": "B"
+            }
+          ]
+        }
+      },
+      "id": "8d9e0f1a-2b3c-4d5e-6f7a-8b9c0d1e2f3a",
+      "name": "Is Tier B?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1680,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "host": "={{ $json.SMTP_HOST }}",
+        "port": 587,
+        "user": "={{ $json.SMTP_USER }}",
+        "password": "={{ $json.SMTP_PASS }}",
+        "toEmail": "={{ $json.email }}",
+        "subject": "Application Status - {{ $json.JOB_TITLE }} at {{ $json.COMPANY_NAME }}",
+        "textMessage": "Dear {{ $json.name }},\n\nThank you for your application for the {{ $json.JOB_TITLE }} position at {{ $json.COMPANY_NAME }}.\n\nYour application is currently under review. We will contact you within 5 business days with an update.\n\nBest regards,\n{{ $json.COMPANY_NAME }} Recruiting Team"
+      },
+      "id": "9e0f1a2b-3c4d-5e6f-7a8b-9c0d1e2f3a4b",
+      "name": "Send Under Review Email (Tier B)",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 1.1,
+      "position": [
+        1920,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "host": "={{ $json.SMTP_HOST }}",
+        "port": 587,
+        "user": "={{ $json.SMTP_USER }}",
+        "password": "={{ $json.SMTP_PASS }}",
+        "toEmail": "={{ $json.email }}",
+        "subject": "Application Update - {{ $json.JOB_TITLE }} at {{ $json.COMPANY_NAME }}",
+        "textMessage": "Dear {{ $json.name }},\n\nThank you for your interest in the {{ $json.JOB_TITLE }} position at {{ $json.COMPANY_NAME }}.\n\nUnfortunately, we have decided to move forward with other candidates whose experience more closely matches our current needs. We encourage you to apply for future positions.\n\nBest regards,\n{{ $json.COMPANY_NAME }} Recruiting Team"
+      },
+      "id": "0f1a2b3c-4d5e-6f7a-8b9c-0d1e2f3a4b5c",
+      "name": "Send Rejection Email (Tier C)",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 1.1,
+      "position": [
+        1920,
+        360
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": "={{ $json.GOOGLE_SHEET_ID }}",
+        "resource": "sheet",
+        "operation": "append",
+        "sheetName": "Hiring Dashboard",
+        "columns": "name,email,phone,score,tier,status,applied_date,notes"
+      },
+      "id": "1f2a3b4c-5d6e-7f8a-9b0c-1d2e3f4a5b6c",
+      "name": "Log Applicant to Google Sheets",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.4,
+      "position": [
+        2160,
+        300
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "PLACEHOLDER_GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets account - PLACEHOLDER"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "1c2d3e4f-5a6b-7c8d-9e0f-1a2b3c4d5e6f": {
+      "main": [
+        [
+          {
+            "node": "2d3e4f5a-6b7c-8d9e-0f1a-2b3c4d5e6f7a",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "2d3e4f5a-6b7c-8d9e-0f1a-2b3c4d5e6f7a": {
+      "main": [
+        [
+          {
+            "node": "3e4f5a6b-7c8d-9e0f-1a2b-3c4d5e6f7a8b",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "3e4f5a6b-7c8d-9e0f-1a2b-3c4d5e6f7a8b": {
+      "main": [
+        [
+          {
+            "node": "4f5a6b7c-8d9e-0f1a-2b3c-4d5e6f7a8b9c",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "4f5a6b7c-8d9e-0f1a-2b3c-4d5e6f7a8b9c": {
+      "main": [
+        [
+          {
+            "node": "5a6b7c8d-9e0f-1a2b-3c4d-5e6f7a8b9c0d",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "5a6b7c8d-9e0f-1a2b-3c4d-5e6f7a8b9c0d": {
+      "main": [
+        [
+          {
+            "node": "6b7c8d9e-0f1a-2b3c-4d5e-6f7a8b9c0d1e",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "6b7c8d9e-0f1a-2b3c-4d5e-6f7a8b9c0d1e": {
+      "main": [
+        [
+          {
+            "node": "7c8d9e0f-1a2b-3c4d-5e6f-7a8b9c0d1e2f",
+            "index": 0
+          },
+          {
+            "node": "8d9e0f1a-2b3c-4d5e-6f7a-8b9c0d1e2f3a",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "7c8d9e0f-1a2b-3c4d-5e6f-7a8b9c0d1e2f": {
+      "main": [
+        [
+          {
+            "node": "1f2a3b4c-5d6e-7f8a-9b0c-1d2e3f4a5b6c",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "8d9e0f1a-2b3c-4d5e-6f7a-8b9c0d1e2f3a": {
+      "main": [
+        [
+          {
+            "node": "9e0f1a2b-3c4d-5e6f-7a8b-9c0d1e2f3a4b",
+            "index": 0
+          },
+          {
+            "node": "0f1a2b3c-4d5e-6f7a-8b9c-0d1e2f3a4b5c",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "9e0f1a2b-3c4d-5e6f-7a8b-9c0d1e2f3a4b": {
+      "main": [
+        [
+          {
+            "node": "1f2a3b4c-5d6e-7f8a-9b0c-1d2e3f4a5b6c",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "0f1a2b3c-4d5e-6f7a-8b9c-0d1e2f3a4b5c": {
+      "main": [
+        [
+          {
+            "node": "1f2a3b4c-5d6e-7f8a-9b0c-1d2e3f4a5b6c",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "35fc7b9f-c45e-5g0d-9b1b-4c6d9e0f2g3b",
+  "meta": {
+    "instanceId": "PLACEHOLDER_INSTANCE_ID",
+    "created": "2026-04-05T12:00:00.000Z",
+    "updated": "2026-04-05T12:00:00.000Z"
+  },
+  "pinData": {}
+}

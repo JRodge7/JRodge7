@@ -1,0 +1,152 @@
+================================================================================
+AI WORKS AGENCY - n8n WORKFLOW TEMPLATES
+================================================================================
+Created: 2026-04-05
+
+All credentials are PLACEHOLDERS - replace with actual values before importing.
+
+================================================================================
+WORKFLOW 1: 01-Inbound-AI-Receptionist.json
+================================================================================
+Purpose: AI-powered inbound call receptionist for field-service businesses
+Target: Roofing contractors, HVAC, plumbing services
+Pricing: $2K-$5K setup fee
+
+Flow:
+  1. Webhook Trigger ← receives Twilio incoming call data
+  2. Config (centralized API keys)
+  3. Retell AI Handler ← connects call to AI voice agent
+  4. Parse Intent ← extracts booking/question/transfer intent
+  5. If booking → Create Google Calendar event + Send SMS confirmation
+     Else → Send info SMS or transfer notification
+  6. Log Call Details ← record all call metrics
+
+Key Credentials:
+  - TWILIO_ACCOUNT_SID
+  - TWILIO_AUTH_TOKEN
+  - RETELL_API_KEY
+  - RETELL_AGENT_ID
+  - GOOGLE_CALENDAR_ID
+
+================================================================================
+WORKFLOW 2: 02-Lead-Reactivation.json
+================================================================================
+Purpose: Daily automated re-engagement of cold/dead leads via SMS
+Target: Any B2B service with lead databases
+Pricing: Performance-based (pay on results)
+
+Flow (2 parallel tracks):
+  MAIN TRACK (Outbound):
+    1. Schedule Trigger ← 9:00 AM daily
+    2. Config (centralized credentials)
+    3. Get Dead Leads ← read from Google Sheets "Dead Leads" tab
+    4. Filter 30+ Days ← only uncontacted leads from 30+ days
+    5. Generate SMS (GPT-4.1) ← personalize per lead
+    6. Send SMS via Twilio
+
+  REPLY TRACK (Inbound Webhook):
+    1. Webhook - SMS Reply ← receives Twilio reply callback
+    2. Classify Reply (GPT-4.1) ← categorize as Interested/Not Interested/Question
+    3. Parse Classification
+    4. If Interested → Book Appointment + Send Confirmation
+       Else → Update Sheet with reply status
+    5. Update Google Sheet with lead response
+
+Key Credentials:
+  - OPENAI_API_KEY (for GPT-4.1)
+  - TWILIO_ACCOUNT_SID
+  - TWILIO_AUTH_TOKEN
+  - TWILIO_PHONE_NUMBER
+  - GOOGLE_SHEET_ID
+  - GOOGLE_CALENDAR_ID
+
+Google Sheet Columns (Dead Leads tab):
+  A: Name | B: Phone | C: Last Contact | D: Status | E: Notes
+
+================================================================================
+WORKFLOW 3: 03-Speed-to-Lead.json
+================================================================================
+Purpose: Sub-60-second response to Facebook leads with SMS + follow-up
+Target: Roofing contractors, contractors running Facebook Lead Ads
+Pricing: $3,500 setup + $700/month
+
+Flow:
+  1. Webhook - Lead Submission ← Facebook Lead Ad or form submission
+  2. Config (centralized credentials)
+  3. Extract Lead Info ← normalize name, phone, email, source
+  4. Generate SMS (Nova AI) ← instant personalized response
+  5. Send Instant SMS ← deliver within 60 seconds
+  6. Wait 5 Minutes ← delay before follow-up
+  7. Send Follow-up Email ← with booking link and value
+  8. Check Calendar Availability ← query Google Calendar
+  9. Generate Booking Link ← create personalized Calendly URL
+  10. Log Lead to Sheet ← track submission time, SMS sent, status
+
+Key Credentials:
+  - NOVA_API_KEY
+  - SMTP_HOST, SMTP_USER, SMTP_PASS
+  - SMTP_FROM_EMAIL
+  - GOOGLE_CALENDAR_ID
+  - TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN
+  - TWILIO_PHONE_NUMBER
+  - BOOKING_PAGE_URL (e.g., Calendly link)
+
+Google Sheet Columns (Speed to Lead Log tab):
+  Name | Email | Phone | Source | Submission Time | SMS Sent | Status
+
+================================================================================
+IMPLEMENTATION NOTES
+================================================================================
+
+1. ALL CREDENTIALS ARE PLACEHOLDERS:
+   Replace all YOUR_* placeholders with real API keys and credentials
+   Example: "YOUR_TWILIO_ACCOUNT_SID" → real Twilio account ID
+
+2. WEBHOOK SETUP:
+   - After importing, n8n generates webhook URLs
+   - Configure Twilio to POST to Webhook Trigger paths
+   - Configure Facebook Leads to POST to webhook paths
+   - Test with "Test" button in n8n webhook node
+
+3. AUTHENTICATION:
+   - Most workflows use Bearer Token or Basic Auth
+   - Configure n8n credentials before importing
+   - Link credentials in each HTTP Request node
+
+4. GOOGLE INTEGRATION:
+   - Use OAuth2 "Google Sheets account 2" (id: O1q58qevrp5SE48D)
+   - Create sheets with exact tab names (case-sensitive)
+   - Verify column headers match node expectations
+
+5. EMAIL SENDING:
+   - SMTP nodes require Gmail/business email account
+   - Enable "Less secure apps" or use App Passwords
+   - Test SMTP credentials before running production
+
+6. RATE LIMITING:
+   - OpenAI API: monitor quota, set rate limits
+   - Twilio: check credit balance before bulk sending
+   - Nova AI: free tier may have request limits
+
+7. ERROR HANDLING:
+   - Add try/catch blocks around HTTP requests
+   - Set timeout values for external API calls
+   - Log errors to Google Sheets for debugging
+
+================================================================================
+TESTING CHECKLIST
+================================================================================
+
+Before going live:
+  ☐ Replace all placeholder credentials with real values
+  ☐ Configure Twilio webhook paths to n8n URLs
+  ☐ Test each HTTP Request node with valid API keys
+  ☐ Create Google Sheets with correct tab names and column headers
+  ☐ Test webhook endpoints with sample payloads
+  ☐ Run test execution for each workflow
+  ☐ Verify Google Calendar and SMTP integration
+  ☐ Check that logs are being written to Google Sheets
+  ☐ Monitor first 24 hours for errors
+  ☐ Publish workflow in n8n (toggle "Active" to ON)
+
+================================================================================

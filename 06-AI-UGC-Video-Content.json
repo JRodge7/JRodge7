@@ -1,0 +1,335 @@
+{
+  "name": "06-AI-UGC-Video-Content",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "type": "weeks",
+              "value": 2
+            }
+          ],
+          "triggerAtHour": 9,
+          "triggerAtMinute": 0,
+          "weekday": "Monday"
+        }
+      },
+      "id": "a1b2c3d4-e5f6-7a8b-9c0d-1e2f3a4b5c6d",
+      "name": "Schedule Trigger - Bi-weekly",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        240,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "raw",
+        "jsonData": "{\n  \"OPENAI_API_KEY\": \"PLACEHOLDER_OPENAI_API_KEY\",\n  \"HEYGEN_API_KEY\": \"PLACEHOLDER_HEYGEN_API_KEY\",\n  \"GOOGLE_SHEET_ID\": \"PLACEHOLDER_GOOGLE_SHEET_ID\",\n  \"BUSINESS_NAME\": \"PLACEHOLDER_BUSINESS_NAME\",\n  \"BUSINESS_NICHE\": \"PLACEHOLDER_BUSINESS_NICHE\",\n  \"TARGET_AUDIENCE\": \"PLACEHOLDER_TARGET_AUDIENCE\",\n  \"CLIENT_EMAIL\": \"PLACEHOLDER_CLIENT_EMAIL\",\n  \"SMTP_HOST\": \"PLACEHOLDER_SMTP_HOST\",\n  \"SMTP_USER\": \"PLACEHOLDER_SMTP_USER\",\n  \"SMTP_PASS\": \"PLACEHOLDER_SMTP_PASS\"\n}"
+      },
+      "id": "b2c3d4e5-f6a7-b8c9-d0e1-2f3a4b5c6d7e",
+      "name": "Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 1,
+      "position": [
+        480,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/chat/completions",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer PLACEHOLDER_OPENAI_API_KEY"
+            }
+          ]
+        },
+        "sendBody": true,
+        "bodyParametersJson": "{\n  \"model\": \"gpt-4-turbo\",\n  \"messages\": [\n    {\n      \"role\": \"system\",\n      \"content\": \"You are an expert short-form video scriptwriter. Create viral-worthy TikTok/Reels/Shorts scripts (30-60 seconds). Each script includes: hook (first 3 seconds), body (main content), CTA (call-to-action), and thumbnail_description.\"\n    },\n    {\n      \"role\": \"user\",\n      \"content\": \"Write 2 short-form video scripts for {{ $json.BUSINESS_NAME }} ({{ $json.BUSINESS_NICHE }}). Target audience: {{ $json.TARGET_AUDIENCE }}. Output as JSON array with: {title, hook, body, cta, thumbnail_description}. Make each script 30-60 seconds when read aloud.\"\n    }\n  ],\n  \"temperature\": 0.8,\n  \"max_tokens\": 2000\n}"
+      },
+      "id": "c3d4e5f6-a7b8-c9d0-e1f2-3a4b5c6d7e8f",
+      "name": "OpenAI GPT-4.1 - Generate Scripts",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        720,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const response = $json.choices[0].message.content;\nconst jsonMatch = response.match(/\\[\\s*\\{[\\s\\S]*\\}\\s*\\]/);\nlet scripts = [];\n\nif (jsonMatch) {\n  try {\n    scripts = JSON.parse(jsonMatch[0]);\n  } catch (e) {\n    scripts = [\n      {\n        title: \"Sample Video 1\",\n        hook: \"Hook here\",\n        body: \"Main content\",\n        cta: \"Call to action\",\n        thumbnail_description: \"Thumbnail image description\"\n      }\n    ];\n  }\n}\n\nreturn scripts.map(script => ({\n  json: {\n    title: script.title || \"Untitled\",\n    hook: script.hook || \"\",\n    body: script.body || \"\",\n    cta: script.cta || \"\",\n    thumbnail_description: script.thumbnail_description || \"Professional thumbnail image\",\n    status: \"Pending\",\n    created_date: new Date().toISOString()\n  }\n}));"
+      },
+      "id": "d4e5f6a7-b8c9-d0e1-f2a3-4b5c6d7e8f9a",
+      "name": "Parse Scripts",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        960,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "batchSize": 1
+      },
+      "id": "e5f6a7b8-c9d0-e1f2-a3b4-5c6d7e8f9a0b",
+      "name": "Split In Batches",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        1200,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/images/generations",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer PLACEHOLDER_OPENAI_API_KEY"
+            }
+          ]
+        },
+        "sendBody": true,
+        "bodyParametersJson": "{\n  \"model\": \"dall-e-3\",\n  \"prompt\": \"{{ $json.thumbnail_description }}\",\n  \"n\": 1,\n  \"size\": \"1024x1024\",\n  \"quality\": \"standard\"\n}"
+      },
+      "id": "f6a7b8c9-d0e1-f2a3-b4c5-6d7e8f9a0b1c",
+      "name": "DALL-E - Generate Thumbnail",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1440,
+        250
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.heygen.com/v1/video_requests",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Api-Key",
+              "value": "PLACEHOLDER_HEYGEN_API_KEY"
+            }
+          ]
+        },
+        "sendBody": true,
+        "bodyParametersJson": "{\n  \"video_inputs\": [\n    {\n      \"character\": {\n        \"type\": \"avatar\",\n        \"avatar_id\": \"PLACEHOLDER_AVATAR_ID\"\n      },\n      \"voice\": {\n        \"type\": \"text\",\n        \"input_text\": \"{{ $json.hook }} {{ $json.body }} {{ $json.cta }}\",\n        \"voice_id\": \"PLACEHOLDER_VOICE_ID\"\n      }\n    }\n  ],\n  \"dimension\": {\n    \"width\": 1080,\n    \"height\": 1920\n  },\n  \"output_format\": \"mp4\"\n}"
+      },
+      "id": "a7b8c9d0-e1f2-a3b4-c5d6-7e8f9a0b1c2d",
+      "name": "HeyGen - Create AI Avatar Video (Optional)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1440,
+        350
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const thumbnailUrl = $json.data?.data?.[0]?.url || \"https://via.placeholder.com/1024x1024?text=Thumbnail\";\nconst videoUrl = $json.video_id ? `https://app.heygen.com/videos/${$json.video_id}` : \"\";\n\nreturn [{\n  json: {\n    ...($inputData[0].json),\n    thumbnail_url: thumbnailUrl,\n    video_url: videoUrl || \"Pending HeyGen Processing\"\n  }\n}];"
+      },
+      "id": "b8c9d0e1-f2a3-b4c5-d6e7-8f9a0b1c2d3e",
+      "name": "Compile Results",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1680,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": "={{ $json.GOOGLE_SHEET_ID }}",
+        "resource": "sheet",
+        "operation": "append",
+        "sheetName": "Video Content",
+        "columns": "title,script,thumbnail_url,video_url,platform,status,created_date"
+      },
+      "id": "c9d0e1f2-a3b4-c5d6-e7f8-9a0b1c2d3e4f",
+      "name": "Log to Google Sheets",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.4,
+      "position": [
+        1920,
+        300
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "PLACEHOLDER_GOOGLE_SHEETS_CREDENTIAL_ID",
+          "name": "Google Sheets account - PLACEHOLDER"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $inputData;\nlet htmlContent = `\n<html>\n  <body style=\"font-family: Arial, sans-serif;\">\n    <h2>Bi-Weekly Video Content Summary - {{ $json.BUSINESS_NAME }}</h2>\n    <p>Your AI-generated video scripts and thumbnails are ready for posting:</p>\n    <hr/>\n`;\n\nitems.forEach((item, idx) => {\n  htmlContent += `\n    <div style=\"margin-bottom: 30px; border: 1px solid #ddd; padding: 15px; border-radius: 5px;\">\n      <h3>Video ${idx + 1}: ${item.json.title}</h3>\n      <p><strong>Hook:</strong> ${item.json.hook}</p>\n      <p><strong>Body:</strong> ${item.json.body}</p>\n      <p><strong>CTA:</strong> ${item.json.cta}</p>\n      <p><strong>Thumbnail:</strong></p>\n      <img src=\"${item.json.thumbnail_url}\" alt=\"${item.json.title}\" style=\"max-width: 300px; height: auto; border-radius: 5px;\" />\n      <p><strong>Video URL:</strong> <a href=\"${item.json.video_url}\">${item.json.video_url}</a></p>\n    </div>\n  `;\n});\n\nhtmlContent += `\n    <p>All content has been logged to your Video Content dashboard.</p>\n    <p>Ready for TikTok, Instagram Reels, and YouTube Shorts!</p>\n  </body>\n</html>\n`;\n\nreturn [{\n  json: {\n    htmlContent: htmlContent,\n    subject: `Your Bi-Weekly Video Content Ready - ${new Date().toLocaleDateString()}`\n  }\n}];"
+      },
+      "id": "d0e1f2a3-b4c5-d6e7-f8a9-0b1c2d3e4f5a",
+      "name": "Generate Email Summary",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2160,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "host": "={{ $json.SMTP_HOST }}",
+        "port": 587,
+        "user": "={{ $json.SMTP_USER }}",
+        "password": "={{ $json.SMTP_PASS }}",
+        "toEmail": "={{ $json.CLIENT_EMAIL }}",
+        "subject": "={{ $json.subject }}",
+        "emailType": "html",
+        "htmlMessage": "={{ $json.htmlContent }}"
+      },
+      "id": "e1f2a3b4-c5d6-e7f8-a9b0-1c2d3e4f5a6b",
+      "name": "Send Email",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 1.1,
+      "position": [
+        2400,
+        300
+      ]
+    }
+  ],
+  "connections": {
+    "a1b2c3d4-e5f6-7a8b-9c0d-1e2f3a4b5c6d": {
+      "main": [
+        [
+          {
+            "node": "b2c3d4e5-f6a7-b8c9-d0e1-2f3a4b5c6d7e",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "b2c3d4e5-f6a7-b8c9-d0e1-2f3a4b5c6d7e": {
+      "main": [
+        [
+          {
+            "node": "c3d4e5f6-a7b8-c9d0-e1f2-3a4b5c6d7e8f",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "c3d4e5f6-a7b8-c9d0-e1f2-3a4b5c6d7e8f": {
+      "main": [
+        [
+          {
+            "node": "d4e5f6a7-b8c9-d0e1-f2a3-4b5c6d7e8f9a",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "d4e5f6a7-b8c9-d0e1-f2a3-4b5c6d7e8f9a": {
+      "main": [
+        [
+          {
+            "node": "e5f6a7b8-c9d0-e1f2-a3b4-5c6d7e8f9a0b",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "e5f6a7b8-c9d0-e1f2-a3b4-5c6d7e8f9a0b": {
+      "main": [
+        [
+          {
+            "node": "f6a7b8c9-d0e1-f2a3-b4c5-6d7e8f9a0b1c",
+            "index": 0
+          },
+          {
+            "node": "a7b8c9d0-e1f2-a3b4-c5d6-7e8f9a0b1c2d",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "f6a7b8c9-d0e1-f2a3-b4c5-6d7e8f9a0b1c": {
+      "main": [
+        [
+          {
+            "node": "b8c9d0e1-f2a3-b4c5-d6e7-8f9a0b1c2d3e",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "a7b8c9d0-e1f2-a3b4-c5d6-7e8f9a0b1c2d": {
+      "main": [
+        [
+          {
+            "node": "b8c9d0e1-f2a3-b4c5-d6e7-8f9a0b1c2d3e",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "b8c9d0e1-f2a3-b4c5-d6e7-8f9a0b1c2d3e": {
+      "main": [
+        [
+          {
+            "node": "c9d0e1f2-a3b4-c5d6-e7f8-9a0b1c2d3e4f",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "c9d0e1f2-a3b4-c5d6-e7f8-9a0b1c2d3e4f": {
+      "main": [
+        [
+          {
+            "node": "d0e1f2a3-b4c5-d6e7-f8a9-0b1c2d3e4f5a",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "d0e1f2a3-b4c5-d6e7-f8a9-0b1c2d3e4f5a": {
+      "main": [
+        [
+          {
+            "node": "e1f2a3b4-c5d6-e7f8-a9b0-1c2d3e4f5a6b",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "46gd8c9g-d56f-6h1e-0c2c-5d7e0f1g3h4c",
+  "meta": {
+    "instanceId": "PLACEHOLDER_INSTANCE_ID",
+    "created": "2026-04-05T12:00:00.000Z",
+    "updated": "2026-04-05T12:00:00.000Z"
+  },
+  "pinData": {}
+}

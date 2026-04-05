@@ -1,0 +1,465 @@
+{
+  "name": "07-YouTube-Transcript-Pipeline",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": [
+          {
+            "interval": [
+              {
+                "recurrence": 1,
+                "type": "days"
+              }
+            ]
+          }
+        ]
+      },
+      "id": "8a2f4c1e-9d5b-11ec-8e00-0242ac120002",
+      "name": "Daily Schedule",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        250,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "name": "keywords",
+              "value": "AI agency n8n 2026,n8n workflow automation,AI automation agency,n8n AI agent build,AI agency offer,make money AI automation",
+              "type": "string"
+            },
+            {
+              "name": "youtubeApiKey",
+              "value": "YOUR_YOUTUBE_API_KEY",
+              "type": "string"
+            },
+            {
+              "name": "supadataApiKey",
+              "value": "YOUR_SUPADATA_API_KEY",
+              "type": "string"
+            },
+            {
+              "name": "claudeApiKey",
+              "value": "YOUR_CLAUDE_API_KEY",
+              "type": "string"
+            },
+            {
+              "name": "sheetsId",
+              "value": "YOUR_GOOGLE_SHEET_ID",
+              "type": "string"
+            },
+            {
+              "name": "maxResultsPerKeyword",
+              "value": 3,
+              "type": "number"
+            }
+          ]
+        }
+      },
+      "id": "9b3f5d2f-ae6c-11ec-8e00-0242ac120003",
+      "name": "Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        450,
+        300
+      ],
+      "connections": {
+        "main": [
+          [
+            {
+              "node": "Split Keywords",
+              "branch": 0,
+              "type": "main"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const keywords = $input.first().json.keywords.split(',');\nreturn keywords.map(kw => ({\n  json: {\n    keyword: kw.trim(),\n    youtubeApiKey: $input.first().json.youtubeApiKey,\n    supadataApiKey: $input.first().json.supadataApiKey,\n    claudeApiKey: $input.first().json.claudeApiKey,\n    sheetsId: $input.first().json.sheetsId,\n    maxResultsPerKeyword: $input.first().json.maxResultsPerKeyword\n  }\n}));"
+      },
+      "id": "ac4f6e3g-bf7d-11ec-8e00-0242ac120004",
+      "name": "Split Keywords",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        650,
+        300
+      ],
+      "connections": {
+        "main": [
+          [
+            {
+              "node": "YouTube Search",
+              "branch": 0,
+              "type": "main"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "parameters": {
+        "url": "https://www.googleapis.com/youtube/v3/search",
+        "method": "GET",
+        "qs": {
+          "part": "snippet",
+          "q": "={{ $json.keyword }}",
+          "type": "video",
+          "maxResults": "={{ $json.maxResultsPerKeyword }}",
+          "order": "date",
+          "relevanceLanguage": "en",
+          "key": "={{ $json.youtubeApiKey }}"
+        },
+        "options": {}
+      },
+      "id": "bd5g7f4h-cg8e-11ec-8e00-0242ac120005",
+      "name": "YouTube Search",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        850,
+        300
+      ],
+      "connections": {
+        "main": [
+          [
+            {
+              "node": "Extract Video List",
+              "branch": 0,
+              "type": "main"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const items = $input.first().json.items || [];\nconst keyword = $input.first().json.keyword || '';\nconst seen = new Set();\nreturn items\n  .filter(item => {\n    if (!item.id || !item.id.videoId || seen.has(item.id.videoId)) return false;\n    seen.add(item.id.videoId);\n    return true;\n  })\n  .map(item => ({\n    json: {\n      videoId: item.id.videoId,\n      title: item.snippet.title,\n      channelTitle: item.snippet.channelTitle,\n      publishedAt: item.snippet.publishedAt,\n      description: item.snippet.description,\n      videoUrl: `https://www.youtube.com/watch?v=${item.id.videoId}`,\n      keyword: keyword,\n      supadataApiKey: $('Config').first().json.supadataApiKey,\n      claudeApiKey: $('Config').first().json.claudeApiKey,\n      sheetsId: $('Config').first().json.sheetsId\n    }\n  }));"
+      },
+      "id": "ce6h8g5i-dh9f-11ec-8e00-0242ac120006",
+      "name": "Extract Video List",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1050,
+        300
+      ],
+      "connections": {
+        "main": [
+          [
+            {
+              "node": "Check Already Logged",
+              "branch": 0,
+              "type": "main"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "parameters": {
+        "mode": "lookup",
+        "documentId": "={{ $json.sheetsId }}",
+        "sheetName": "Transcripts",
+        "lookupColumn": "Video ID",
+        "lookupValue": "={{ $json.videoId }}"
+      },
+      "id": "df7i9h6j-ei0g-11ec-8e00-0242ac120007",
+      "name": "Check Already Logged",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.2,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "O1q58qevrp5SE48D",
+          "name": "Google Sheets account 2"
+        }
+      },
+      "position": [
+        1250,
+        300
+      ],
+      "connections": {
+        "main": [
+          [
+            {
+              "node": "Is New Video?",
+              "branch": 0,
+              "type": "main"
+            }
+          ]
+        ]
+      },
+      "settings": {
+        "options": {
+          "alwaysOutputData": true
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "={{ $json['Video ID'] }}",
+            "operator": {
+              "name": "isEmpty",
+              "type": "string"
+            }
+          }
+        }
+      },
+      "id": "eg8j0i7k-fj1h-11ec-8e00-0242ac120008",
+      "name": "Is New Video?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1450,
+        300
+      ],
+      "connections": {
+        "main": [
+          [
+            {
+              "node": "Get Transcript",
+              "branch": 0,
+              "type": "main"
+            }
+          ],
+          []
+        ]
+      }
+    },
+    {
+      "parameters": {
+        "url": "https://api.supadata.ai/v1/youtube/transcript",
+        "method": "GET",
+        "qs": {
+          "url": "={{ $('Extract Video List').first().json.videoUrl }}",
+          "text": "true"
+        },
+        "headers": {
+          "x-api-key": "={{ $('Config').first().json.supadataApiKey }}"
+        },
+        "options": {}
+      },
+      "id": "fh9k1j8l-gk2i-11ec-8e00-0242ac120009",
+      "name": "Get Transcript",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        1650,
+        200
+      ],
+      "connections": {
+        "main": [
+          [
+            {
+              "node": "Claude Analysis",
+              "branch": 0,
+              "type": "main"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "parameters": {
+        "url": "https://api.anthropic.com/v1/messages",
+        "method": "POST",
+        "headers": {
+          "x-api-key": "={{ $('Config').first().json.claudeApiKey }}",
+          "anthropic-version": "2023-06-01",
+          "content-type": "application/json"
+        },
+        "body": "={\n  \"model\": \"claude-haiku-4-5-20251001\",\n  \"max_tokens\": 1024,\n  \"messages\": [\n    {\n      \"role\": \"user\",\n      \"content\": \"You are a business analyst for AI Works, an AI automation agency targeting roofing contractors and field-service SMBs. Review this YouTube transcript and extract ONLY what is actionable for AI Works.\\n\\nRespond in this exact format:\\n\\nSCORE: [1-10 relevance to AI Works]\\nSUMMARY: [2-3 sentences max]\\nN8N WORKFLOWS: [List any specific n8n workflows or automations mentioned]\\nOFFERS TO CONSIDER: [Any new service offers or pricing strategies]\\nACTION ITEMS: [Specific things Jeremy should do or build]\\nSKIP REASON: [Only fill this if score is below 5, explain why it's not relevant]\\n\\nTranscript title: {{ $('Extract Video List').first().json.title }}\\n\\nTranscript:\\n{{ $json.content ? $json.content.substring(0, 8000) : 'No transcript available' }}\"\n    }\n  ]\n}",
+        "options": {}
+      },
+      "id": "gi0l2k9m-hl3j-11ec-8e00-0242ac120010",
+      "name": "Claude Analysis",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        1850,
+        200
+      ],
+      "connections": {
+        "main": [
+          [
+            {
+              "node": "Prepare Sheet Row",
+              "branch": 0,
+              "type": "main"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const claudeResponse = $json.content?.[0]?.text || 'No analysis available';\nconst video = $('Extract Video List').first().json;\nconst scoreMatch = claudeResponse.match(/SCORE:\\s*(\\d+)/);\nconst score = scoreMatch ? parseInt(scoreMatch[1]) : 0;\nreturn [{\n  json: {\n    videoId: video.videoId,\n    title: video.title,\n    channel: video.channelTitle,\n    publishedAt: video.publishedAt,\n    videoUrl: video.videoUrl,\n    keyword: video.keyword,\n    relevanceScore: score,\n    claudeAnalysis: claudeResponse,\n    loggedAt: new Date().toISOString()\n  }\n}];"
+      },
+      "id": "hj1m3l0n-im4k-11ec-8e00-0242ac120011",
+      "name": "Prepare Sheet Row",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2050,
+        200
+      ],
+      "connections": {
+        "main": [
+          [
+            {
+              "node": "Log to Google Sheets",
+              "branch": 0,
+              "type": "main"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "parameters": {
+        "mode": "append",
+        "documentId": "={{ $json.sheetsId }}",
+        "sheetName": "Transcripts",
+        "columns": {
+          "mappings": [
+            {
+              "fromInput": "videoId",
+              "toColumn": "Video ID"
+            },
+            {
+              "fromInput": "title",
+              "toColumn": "Title"
+            },
+            {
+              "fromInput": "channel",
+              "toColumn": "Channel"
+            },
+            {
+              "fromInput": "publishedAt",
+              "toColumn": "Published"
+            },
+            {
+              "fromInput": "videoUrl",
+              "toColumn": "URL"
+            },
+            {
+              "fromInput": "keyword",
+              "toColumn": "Keyword"
+            },
+            {
+              "fromInput": "relevanceScore",
+              "toColumn": "Relevance Score"
+            },
+            {
+              "fromInput": "claudeAnalysis",
+              "toColumn": "Claude Analysis"
+            },
+            {
+              "fromInput": "loggedAt",
+              "toColumn": "Logged At"
+            }
+          ]
+        }
+      },
+      "id": "ik2n4m1o-jn5l-11ec-8e00-0242ac120012",
+      "name": "Log to Google Sheets",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.2,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "O1q58qevrp5SE48D",
+          "name": "Google Sheets account 2"
+        }
+      },
+      "position": [
+        2250,
+        200
+      ],
+      "connections": {
+        "main": [
+          [
+            {
+              "node": "Score >= 6?",
+              "branch": 0,
+              "type": "main"
+            }
+          ]
+        ]
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "={{ $('Prepare Sheet Row').first().json.relevanceScore }}",
+            "operator": {
+              "name": "gte",
+              "type": "number"
+            },
+            "rightValue": 6
+          }
+        }
+      },
+      "id": "jl3o5n2p-ko6m-11ec-8e00-0242ac120013",
+      "name": "Score >= 6?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        2450,
+        200
+      ],
+      "connections": {
+        "main": [
+          [
+            {
+              "node": "Telegram Alert",
+              "branch": 0,
+              "type": "main"
+            }
+          ],
+          []
+        ]
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "YOUR_TELEGRAM_CHAT_ID",
+        "text": "📺 *High-Relevance Video Found!*\\n\\n*Title:* {{ $('Prepare Sheet Row').first().json.title }}\\n*Channel:* {{ $('Prepare Sheet Row').first().json.channel }}\\n*Score:* {{ $('Prepare Sheet Row').first().json.relevanceScore }}/10\\n*Keyword:* {{ $('Prepare Sheet Row').first().json.keyword }}\\n*Published:* {{ $('Prepare Sheet Row').first().json.publishedAt }}\\n\\n*Analysis:*\\n{{ $('Prepare Sheet Row').first().json.claudeAnalysis.substring(0, 500) }}\\n\\n*Watch:* {{ $('Prepare Sheet Row').first().json.videoUrl }}",
+        "parseMode": "Markdown"
+      },
+      "id": "km4p6o3q-lp7n-11ec-8e00-0242ac120014",
+      "name": "Telegram Alert",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        2650,
+        100
+      ]
+    }
+  ],
+  "connections": {},
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+  "meta": {
+    "instanceId": "4f3a71234bcdef5678901234567890ab",
+    "templateId": null
+  },
+  "pinData": {}
+}

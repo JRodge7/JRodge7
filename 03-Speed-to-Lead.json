@@ -1,0 +1,339 @@
+{
+  "name": "03-Speed-to-Lead",
+  "nodes": [
+    {
+      "parameters": {
+        "path": "facebook-lead-webhook",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "33333333-1111-2222-3333-444444444501",
+      "name": "Webhook - Lead Submission",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1.1,
+      "position": [250, 100],
+      "webhookId": "webhook-facebook-leads",
+      "notes": "Receives Facebook Lead Ads or form submissions via webhook"
+    },
+    {
+      "parameters": {
+        "values": "={\n  \"nova_api_key\": \"YOUR_NOVA_API_KEY\",\n  \"smtp_host\": \"YOUR_SMTP_HOST\",\n  \"smtp_user\": \"YOUR_SMTP_USER\",\n  \"smtp_pass\": \"YOUR_SMTP_PASS\",\n  \"smtp_from_email\": \"YOUR_FROM_EMAIL\",\n  \"google_calendar_id\": \"YOUR_GOOGLE_CALENDAR_ID\",\n  \"twilio_account_sid\": \"YOUR_TWILIO_ACCOUNT_SID\",\n  \"twilio_auth_token\": \"YOUR_TWILIO_AUTH_TOKEN\",\n  \"twilio_phone_number\": \"+1XXXXXXXXXX\",\n  \"booking_page_url\": \"https://calendly.com/your-booking-link\"\n}",
+        "options": {}
+      },
+      "id": "33333333-1111-2222-3333-444444444502",
+      "name": "Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 1,
+      "position": [500, 100],
+      "notes": "Centralized config with Nova, SMTP, Google Calendar, Twilio credentials"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Extract and normalize lead info from webhook payload\nconst payload = $json;\n\nconst leadData = {\n  name: payload.name || payload.full_name || 'Unknown',\n  phone: payload.phone || payload.phone_number || '',\n  email: payload.email || '',\n  source: payload.source || 'facebook',\n  message: payload.message || payload.comments || '',\n  timestamp: new Date().toISOString(),\n  first_name: (payload.name || payload.full_name || '').split(' ')[0]\n};\n\nreturn leadData;"
+      },
+      "id": "33333333-1111-2222-3333-444444444503",
+      "name": "Extract Lead Info",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [750, 100],
+      "notes": "Parse and normalize lead data from form submission"
+    },
+    {
+      "parameters": {
+        "url": "https://api.nova-ai.com/v1/generate-sms",
+        "method": "POST",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "bearerToken",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "api_key",
+              "value": "={{ $('Config').first().json.nova_api_key }}"
+            },
+            {
+              "name": "prompt",
+              "value": "Generate a personalized, friendly instant SMS response (max 160 chars) for {{ $json.first_name }} who just requested information about our services. Message: {{ $json.message }}. Make it compelling, action-oriented, and include a call-to-action for booking."
+            },
+            {
+              "name": "temperature",
+              "value": "0.8"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "33333333-1111-2222-3333-444444444504",
+      "name": "Generate SMS (Nova AI)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [1000, 100],
+      "notes": "Use Nova AI to generate instant personalized SMS (<60 sec response)"
+    },
+    {
+      "parameters": {
+        "jsCode": "const novaResponse = $json;\nconst smsText = novaResponse.response || novaResponse.content || 'Hi! Thanks for reaching out. Let\\'s chat soon.';\n\nreturn {\n  phone: $input.first().json.phone,\n  sms_text: smsText,\n  lead_name: $input.first().json.name,\n  lead_email: $input.first().json.email,\n  lead_source: $input.first().json.source,\n  submission_time: $input.first().json.timestamp\n};"
+      },
+      "id": "33333333-1111-2222-3333-444444444505",
+      "name": "Parse SMS Content",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1250, 100],
+      "notes": "Extract SMS text from Nova response"
+    },
+    {
+      "parameters": {
+        "url": "https://api.twilio.com/2010-04-01/Accounts/{{ $('Config').first().json.twilio_account_sid }}/Messages.json",
+        "method": "POST",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "basicAuth",
+        "nodeCredentialType": "twilio",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "From",
+              "value": "={{ $('Config').first().json.twilio_phone_number }}"
+            },
+            {
+              "name": "To",
+              "value": "={{ $json.phone }}"
+            },
+            {
+              "name": "Body",
+              "value": "={{ $json.sms_text }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "33333333-1111-2222-3333-444444444506",
+      "name": "Send Instant SMS",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [1500, 100],
+      "notes": "Send SMS within 60 seconds of lead submission"
+    },
+    {
+      "parameters": {
+        "waitTill": "specificTime",
+        "waitFor": 5
+      },
+      "id": "33333333-1111-2222-3333-444444444507",
+      "name": "Wait 5 Minutes",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.2,
+      "position": [1750, 100],
+      "notes": "Wait 5 minutes before sending follow-up email"
+    },
+    {
+      "parameters": {
+        "host": "={{ $('Config').first().json.smtp_host }}",
+        "port": 587,
+        "secure": true,
+        "user": "={{ $('Config').first().json.smtp_user }}",
+        "pass": "={{ $('Config').first().json.smtp_pass }}",
+        "emailTo": "={{ $json.lead_email }}",
+        "subject": "Hi {{ $json.lead_name }} - Your Booking Link Inside",
+        "textOnly": false,
+        "html": "=<html>\n<body>\n<h2>Hi {{ $json.lead_name }},</h2>\n<p>Thanks for reaching out! We're excited to work with you.</p>\n<p>Below is your exclusive booking link to schedule a time that works best for you:</p>\n<p><a href=\"{{ $('Config').first().json.booking_page_url }}\">Book Your Consultation Now</a></p>\n<p>If you have any questions in the meantime, feel free to reply to this email or text us.</p>\n<p>Best regards,<br>Our Team</p>\n</body>\n</html>"
+      },
+      "id": "33333333-1111-2222-3333-444444444508",
+      "name": "Send Follow-up Email",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2,
+      "position": [2000, 100],
+      "notes": "Send follow-up email with booking link after 5-minute delay"
+    },
+    {
+      "parameters": {
+        "url": "https://www.googleapis.com/calendar/v3/calendars/{{ $('Config').first().json.google_calendar_id }}/events",
+        "method": "get",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "bearerToken",
+        "options": {
+          "queryParameterFull": [
+            {
+              "name": "timeMin",
+              "value": "={{ new Date().toISOString() }}"
+            },
+            {
+              "name": "timeMax",
+              "value": "={{ new Date(Date.now() + 7*24*60*60*1000).toISOString() }}"
+            },
+            {
+              "name": "maxResults",
+              "value": "10"
+            }
+          ]
+        }
+      },
+      "id": "33333333-1111-2222-3333-444444444509",
+      "name": "Check Calendar Availability",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [2250, 100],
+      "notes": "Query Google Calendar for available time slots"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Parse calendar availability and generate booking link with available times\nconst calendarResponse = $json;\nconst events = calendarResponse.items || [];\n\n// Calculate available slots (simplified - assumes 1-hour slots)\nconst now = new Date();\nconst nextWeek = new Date(now.getTime() + 7*24*60*60*1000);\nconst occupiedTimes = events.map(e => ({\n  start: new Date(e.start.dateTime),\n  end: new Date(e.end.dateTime)\n}));\n\nconst availableSlots = [];\nfor (let d = new Date(now); d <= nextWeek; d.setDate(d.getDate() + 1)) {\n  const dayStart = new Date(d.setHours(9, 0, 0, 0));\n  const dayEnd = new Date(d.setHours(17, 0, 0, 0));\n  \n  for (let slot = dayStart; slot < dayEnd; slot.setHours(slot.getHours() + 1)) {\n    const slotEnd = new Date(slot.getTime() + 60*60*1000);\n    const isAvailable = !occupiedTimes.some(occ => \n      (slot >= occ.start && slot < occ.end) || (slotEnd > occ.start && slotEnd <= occ.end)\n    );\n    if (isAvailable) availableSlots.push(slot.toISOString());\n  }\n}\n\nreturn {\n  available_slots: availableSlots.slice(0, 5),\n  booking_url: $('Config').first().json.booking_page_url,\n  next_available: availableSlots[0] || new Date(Date.now() + 24*60*60*1000).toISOString()\n};"
+      },
+      "id": "33333333-1111-2222-3333-444444444510",
+      "name": "Generate Booking Link",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2500, 100],
+      "notes": "Generate personalized booking link with available time slots"
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "__rl": true
+        },
+        "sheetName": "Speed to Lead Log",
+        "mode": "appendOrUpdate",
+        "key": "Email",
+        "columns": {
+          "mapping": {
+            "Name": "{{ $json.lead_name }}",
+            "Email": "{{ $json.lead_email }}",
+            "Phone": "{{ $json.phone }}",
+            "Source": "{{ $json.lead_source }}",
+            "Submission Time": "{{ $json.submission_time }}",
+            "SMS Sent": "{{ new Date().toISOString() }}",
+            "Status": "SMS Sent + Email Queued"
+          }
+        }
+      },
+      "id": "33333333-1111-2222-3333-444444444511",
+      "name": "Log Lead to Sheet",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.3,
+      "position": [2750, 100],
+      "notes": "Log lead submission, SMS send time, and booking status to Google Sheet"
+    }
+  ],
+  "connections": {
+    "Webhook - Lead Submission": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "Extract Lead Info",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Lead Info": {
+      "main": [
+        [
+          {
+            "node": "Generate SMS (Nova AI)",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate SMS (Nova AI)": {
+      "main": [
+        [
+          {
+            "node": "Parse SMS Content",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse SMS Content": {
+      "main": [
+        [
+          {
+            "node": "Send Instant SMS",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Instant SMS": {
+      "main": [
+        [
+          {
+            "node": "Wait 5 Minutes",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait 5 Minutes": {
+      "main": [
+        [
+          {
+            "node": "Send Follow-up Email",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Follow-up Email": {
+      "main": [
+        [
+          {
+            "node": "Check Calendar Availability",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Calendar Availability": {
+      "main": [
+        [
+          {
+            "node": "Generate Booking Link",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Booking Link": {
+      "main": [
+        [
+          {
+            "node": "Log Lead to Sheet",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "40b59043-f2bc-4f6b-a627-b20eafb13fdf",
+  "meta": {
+    "instanceId": "e2e58159caf0c5a24de87e6e3c4ff1f97c8c65da987f1c39c3e6f03b5b6a7e36"
+  },
+  "tags": [
+    {
+      "id": "aWQvL3RhZ3MvMWFiYzI=",
+      "name": "Speed-to-Lead"
+    },
+    {
+      "id": "aWQvL3RhZ3MvMjNkZWY0",
+      "name": "Lead-Capture"
+    }
+  ],
+  "pinData": {}
+}
